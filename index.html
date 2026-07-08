@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pacific SSBN Transit Transparency Map — OSINT</title>
+    <meta name="description" content="Open-source intelligence map of nuclear-armed SSBN bases, patrol areas, transit chokepoints, and nuclear test legacy sites across the Pacific. Built from public data.">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+    <style>
+        * { box-sizing: border-box; }
+        body { margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #0a0a12; color: #e0e0e0; }
+        #map { height: 100vh; width: 100vw; background: #0a0a12; }
+
+        /* Title Overlay */
+        .title-overlay {
+            position: fixed;
+            top: 15px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(15, 15, 25, 0.95);
+            border: 1px solid #444;
+            border-radius: 8px;
+            padding: 10px 24px;
+            color: #fff;
+            z-index: 9999;
+            font-size: 13px;
+            text-align: center;
+            letter-spacing: 1px;
+            text-transform: uppercase;
+            white-space: nowrap;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.5);
+        }
+        .title-overlay span { color: #ff4444; font-weight: bold; }
+
+        /* Last Updated Badge */
+        .last-updated {
+            position: fixed;
+            top: 15px;
+            right: 15px;
+            background: rgba(15, 15, 25, 0.95);
+            border: 1px solid #444;
+            border-radius: 6px;
+            padding: 6px 12px;
+            color: #aaa;
+            z-index: 9999;
+            font-size: 10px;
+            letter-spacing: 0.5px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+        }
+        .last-updated i { color: #00ff66; margin-right: 4px; }
+
+        /* Legend */
+        .legend {
+            position: fixed;
+            bottom: 30px;
+            left: 30px;
+            width: 360px;
+            max-width: 90vw;
+            background: rgba(15, 15, 25, 0.95);
+            border: 1px solid #444;
+            border-radius: 10px;
+            padding: 16px;
+            color: #e0e0e0;
+            z-index: 9999;
+            font-size: 11.5px;
+            line-height: 1.5;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.6);
+            max-height: 80vh;
+            overflow-y: auto;
+        }
+        .legend h2 {
+            margin: 0 0 10px 0;
+            font-size: 14px;
+            color: #fff;
+            border-bottom: 1px solid #555;
+            padding-bottom: 8px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+        .legend-item { margin-bottom: 6px; display: flex; align-items: center; }
+        .legend-icon { width: 18px; text-align: center; margin-right: 8px; }
+        .legend-methodology {
+            margin-top: 12px;
+            padding-top: 10px;
+            border-top: 1px solid #555;
+            color: #aaa;
+            font-size: 10px;
+        }
+        .legend-source {
+            margin-top: 6px;
+            color: #888;
+            font-size: 9px;
+        }
+
+        /* Toolbar Buttons */
+        .toolbar {
+            position: fixed;
+            top: 60px;
+            right: 15px;
+            z-index: 9999;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .toolbar-btn {
+            background: rgba(15, 15, 25, 0.95);
+            border: 1px solid #444;
+            border-radius: 6px;
+            padding: 8px 14px;
+            color: #e0e0e0;
+            font-size: 11px;
+            cursor: pointer;
+            transition: all 0.2s;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+        }
+        .toolbar-btn:hover {
+            background: rgba(30, 30, 45, 0.95);
+            border-color: #666;
+            color: #fff;
+        }
+        .toolbar-btn i { font-size: 12px; }
+
+        /* Sources Modal */
+        .modal-overlay {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0,0,0,0.8);
+            z-index: 10000;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+        .modal-overlay.active { display: flex; }
+        .modal-content {
+            background: rgba(15, 15, 25, 0.98);
+            border: 1px solid #444;
+            border-radius: 10px;
+            width: 100%;
+            max-width: 600px;
+            max-height: 80vh;
+            overflow-y: auto;
+            padding: 24px;
+            color: #e0e0e0;
+            font-size: 12px;
+            line-height: 1.6;
+            box-shadow: 0 8px 30px rgba(0,0,0,0.7);
+        }
+        .modal-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 16px;
+            padding-bottom: 10px;
+            border-bottom: 1px solid #444;
+        }
+        .modal-header h3 {
+            margin: 0;
+            font-size: 14px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            color: #fff;
+        }
+        .modal-close {
+            background: none;
+            border: none;
+            color: #888;
+            font-size: 18px;
+            cursor: pointer;
+            padding: 0;
+            width: 28px;
+            height: 28px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 4px;
+        }
+        .modal-close:hover { color: #fff; background: rgba(255,255,255,0.1); }
+        .modal-content h4 {
+            color: #ff4444;
+            font-size: 12px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin: 16px 0 8px 0;
+            border-bottom: 1px solid #333;
+            padding-bottom: 4px;
+        }
+        .modal-content ul { margin: 0 0 12px 0; padding-left: 18px; }
+        .modal-content li { margin-bottom: 4px; }
+        .modal-content a { color: #00ccff; text-decoration: none; }
+        .modal-content a:hover { text-decoration: underline; }
+        .modal-footer {
+            margin-top: 16px;
+            padding-top: 10px;
+            border-top: 1px solid #444;
+            color: #888;
+            font-size: 10px;
+            font-style: italic;
+        }
+
+        /* Popup Styling */
+        .leaflet-popup-content-wrapper {
+            background: rgba(20, 20, 30, 0.95);
+            color: #e0e0e0;
+            border: 1px solid #555;
+            border-radius: 8px;
+        }
+        .leaflet-popup-tip { background: rgba(20, 20, 30, 0.95); }
+        .leaflet-popup-content { font-size: 12px; line-height: 1.5; }
+        .leaflet-popup-content b { color: #fff; }
+        .custom-div-icon { background: none; border: none; }
+
+        /* Print Styles */
+        @media print {
+            body { background: #fff; color: #000; }
+            #map { height: 100vh; page-break-inside: avoid; }
+            .title-overlay {
+                background: #fff;
+                color: #000;
+                border: 1px solid #000;
+                position: absolute;
+            }
+            .title-overlay span { color: #000; }
+            .legend {
+                background: #fff;
+                color: #000;
+                border: 1px solid #000;
+                position: absolute;
+                page-break-inside: avoid;
+            }
+            .legend h2 { color: #000; border-bottom-color: #000; }
+            .legend-methodology { color: #333; }
+            .legend-source { color: #333; }
+            .toolbar, .last-updated, .modal-overlay { display: none !important; }
+            .leaflet-control-zoom, .leaflet-control-attribution { display: none !important; }
+            .leaflet-popup-content-wrapper {
+                background: #fff;
+                color: #000;
+                border: 1px solid #000;
+            }
+            .leaflet-popup-tip { background: #fff; }
+            .leaflet-popup-content b { color: #000; }
+        }
+
+        /* Mobile */
+        @media (max-width: 768px) {
+            .title-overlay { font-size: 10px; padding: 6px 12px; white-space: normal; width: 90%; }
+            .legend { width: 280px; font-size: 10px; padding: 12px; bottom: 15px; left: 15px; }
+            .last-updated { font-size: 9px; padding: 4px 8px; top: auto; bottom: 15px; right: 15px; }
+            .toolbar { top: auto; bottom: 80px; right: 15px; flex-direction: row; }
+        }
+    </style>
+</head>
+<body>
+    <div class="title-overlay">
+        <span>Pacific SSBN Transit Transparency Map</span> — Open-Source Intelligence
+    </div>
+
+    <div class="last-updated" id="lastUpdated">
+        <i class="fas fa-sync-alt"></i> Last updated: <span id="updateDate">9 July 2026</span>
+    </div>
+
+    <div class="toolbar">
+        <button class="toolbar-btn" onclick="openSources()" title="View Sources & Methodology">
+            <i class="fas fa-book-open"></i> Sources
+        </button>
+        <button class="toolbar-btn" onclick="window.print()" title="Print Map">
+            <i class="fas fa-print"></i> Print
+        </button>
+    </div>
+
+    <div id="map"></div>
+
+    <div class="legend">
+        <h2>Legend & Methodology</h2>
+        <div class="legend-item"><span class="legend-icon" style="color:#ff4444;"><i class="fas fa-anchor"></i></span> Nuclear-Armed SSBN Base</div>
+        <div class="legend-item"><span class="legend-icon" style="color:#ff8800;"><i class="fas fa-circle"></i></span> Strategic Bastion / Patrol Area</div>
+        <div class="legend-item"><span class="legend-icon" style="color:#00ccff;"><i class="fas fa-exchange-alt"></i></span> Key Transit Chokepoint</div>
+        <div class="legend-item"><span class="legend-icon" style="color:#ffcc00;"><i class="fas fa-circle" style="font-size:8px;"></i></span> Pacific Island State / Territory</div>
+        <div class="legend-item"><span class="legend-icon" style="color:#ff00ff;"><i class="fas fa-star"></i></span> Nuclear Test Legacy Site</div>
+        <div class="legend-item"><span class="legend-icon" style="color:#00ff66;"><i class="fas fa-rocket"></i></span> July 2026 SLBM Test (Chinese)</div>
+        <div class="legend-item"><span class="legend-icon" style="color:#ff00ff;"><i class="fas fa-satellite"></i></span> "Transparent Ocean" Surveillance</div>
+
+        <div class="legend-methodology">
+            <b>METHODOLOGY:</b> All data derived from open-source intelligence (OSINT): satellite imagery analysis, official military statements, academic research, and reported naval exercises. No classified sources used. Patrol areas are <i>estimated</i> based on missile range, acoustic geography, and documented exercise patterns. Exact SSBN locations are classified and not knowable via OSINT — this map shows <i>structural</i>, not <i>tactical</i>, positioning. The July 2026 SLBM test impact area is an OSINT estimate derived from NOTAM trajectory analysis (J. McDowell) and Taiwanese government reporting; exact coordinates were not disclosed by the PLA.
+        </div>
+        <div class="legend-source">
+            <b>Sources:</b> CSIS, RAND, IISS, SCMP, Nikkei, SCSPI, Sea Power Centre — Australia, Andrew Erickson / China Maritime Studies Institute, DTIC, GIS Reports, War on the Rocks, Asia Times, Defense One, Militarnyi, Nikkei Asia, Naval News, USNI News, ASPI, The Diplomat. Built July 2026.
+        </div>
+    </div>
+
+    <!-- Sources Modal -->
+    <div class="modal-overlay" id="sourcesModal" onclick="closeSources(event)">
+        <div class="modal-content" onclick="event.stopPropagation()">
+            <div class="modal-header">
+                <h3><i class="fas fa-book-open" style="margin-right:8px;"></i>Sources & Methodology</h3>
+                <button class="modal-close" onclick="closeSources()">&times;</button>
+            </div>
+
+            <h4>Think Tanks & Research Institutions</h4>
+            <ul>
+                <li><b>CSIS (Center for Strategic and International Studies)</b> — Asia Maritime Transparency Initiative; SSBN base infrastructure analysis via satellite imagery.</li>
+                <li><b>RAND Corporation</b> — Extended deterrence credibility; Pacific strategic geography modeling.</li>
+                <li><b>IISS (International Institute for Strategic Studies)</b> — Military Balance annual assessments; fleet size and readiness estimates.</li>
+                <li><b>Sea Power Centre — Australia</b> — Royal Australian Navy strategic analysis; AUKUS integration studies.</li>
+                <li><b>ASPI (Australian Strategic Policy Institute)</b> — Pacific strategic competition; Chinese influence mapping.</li>
+                <li><b>China Maritime Studies Institute (US Naval War College)</b> — Andrew Erickson et al.; PLAN submarine force structure and doctrine.</li>
+            </ul>
+
+            <h4>News & Specialist Publications</h4>
+            <ul>
+                <li><b>USNI News / Naval News</b> — Naval exercise reporting; fleet movement documentation.</li>
+                <li><b>Nikkei Asia / SCMP</b> — Regional reporting on Chinese military developments; Pacific diplomatic switches.</li>
+                <li><b>War on the Rocks / The Diplomat</b> — Strategic analysis; deterrence theory application to Indo-Pacific.</li>
+                <li><b>Defense One / Asia Times</b> — US defense policy; AUKUS and SSBN force posture.</li>
+                <li><b>Militarnyi (Ukraine)</b> — Russian Pacific Fleet assessments; Borey-class operations.</li>
+                <li><b>GIS Reports / DTIC</b> — Technical assessments; acoustic geography and undersea warfare.</li>
+            </ul>
+
+            <h4>Satellite & OSINT Data</h4>
+            <ul>
+                <li><b>Planet Labs, Maxar, Sentinel-2</b> — Commercial satellite imagery of Yalong Naval Base pier construction, submarine presence.</li>
+                <li><b>Jonathan McDowell (NOTAM analysis)</b> — July 2026 SLBM test trajectory estimation via aviation notice analysis.</li>
+                <li><b>Taiwanese government reporting</b> — SLBM flight path and impact area assessment.</li>
+                <li><b>MarineTraffic / VesselFinder</b> — Surface fleet and support vessel movements (SSBNs do not broadcast AIS).</li>
+                <li><b>ADS-B Exchange / FlightRadar24</b> — ASW aircraft flight patterns (suggestive, not confirmatory).</li>
+            </ul>
+
+            <h4>Official Sources</h4>
+            <ul>
+                <li><b>Chinese Ministry of National Defense</b> — July 2026 SLBM test announcement; Maritime Joint-2026 exercise confirmation.</li>
+                <li><b>US Navy / Submarine Group 9</b> — Public patrol cycle information (aggregate, not operational).</li>
+                <li><b>Treaty of Rarotonga (1985)</b> — South Pacific Nuclear Free Zone boundaries and signatories.</li>
+                <li><b>CTBT International Monitoring System</b> — Hydrophone array locations (public station metadata only).</li>
+            </ul>
+
+            <h4>Methodology Notes</h4>
+            <ul>
+                <li><b>Patrol areas are estimated</b> — derived from documented SLBM ranges, acoustic geography (depth, salinity, temperature gradients), and reported exercise patterns. They represent envelopes, not boundaries.</li>
+                <li><b>Transit routes are schematic</b> — showing strategic necessity based on bathymetry, not documented tracks. SSBNs do not follow predictable paths.</li>
+                <li><b>July 2026 impact area is an OSINT estimate</b> — exact coordinates were not disclosed by the PLA. Position derived from NOTAM trajectory analysis (~174°E, 6°S) and Taiwanese government reporting (between Nauru and Tonga, near Kiribati/Tuvalu EEZ boundary).</li>
+                <li><b>No classified sources were used.</b> All data is publicly available or derivable from open sources. Exact SSBN locations are not knowable via OSINT.</li>
+            </ul>
+
+            <div class="modal-footer">
+                This map is a transparency tool, not an intelligence product. It is offered for public debate and may contain errors or outdated information. Corrections welcome.
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Last updated timestamp
+        document.getElementById('updateDate').textContent = '9 July 2026';
+
+        // Modal functions
+        function openSources() {
+            document.getElementById('sourcesModal').classList.add('active');
+            document.body.style.overflow = 'hidden';
+        }
+        function closeSources(e) {
+            if (!e || e.target === document.getElementById('sourcesModal')) {
+                document.getElementById('sourcesModal').classList.remove('active');
+                document.body.style.overflow = '';
+            }
+        }
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape') closeSources();
+        });
+
+        // Initialize map
+        const map = L.map('map', {
+            center: [5, 160],
+            zoom: 3,
+            minZoom: 2,
+            maxZoom: 10,
+            zoomControl: true,
+            attributionControl: true
+        });
+
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+            subdomains: 'abcd',
+            maxZoom: 19,
+            noWrap: true
+        }).addTo(map);
+
+        map.setMaxBounds([[-85, -180], [85, 180]]);
+
+        const ssbnBaseIcon = L.divIcon({
+            className: 'custom-div-icon',
+            html: '<div style="background:#ff4444;width:14px;height:14px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 8px #ff4444;"></div>',
+            iconSize: [14, 14], iconAnchor: [7, 7]
+        });
+        const chokepointIcon = L.divIcon({
+            className: 'custom-div-icon',
+            html: '<div style="background:#00ccff;width:10px;height:10px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 6px #00ccff;"></div>',
+            iconSize: [10, 10], iconAnchor: [5, 5]
+        });
+        const islandIcon = L.divIcon({
+            className: 'custom-div-icon',
+            html: '<div style="background:#ffcc00;width:8px;height:8px;border-radius:50%;border:1.5px solid #fff;"></div>',
+            iconSize: [8, 8], iconAnchor: [4, 4]
+        });
+        const nuclearIcon = L.divIcon({
+            className: 'custom-div-icon',
+            html: '<div style="color:#ff00ff;font-size:12px;text-shadow:0 0 6px #ff00ff;"><i class="fas fa-star"></i></div>',
+            iconSize: [12, 12], iconAnchor: [6, 6]
+        });
+        const testIcon = L.divIcon({
+            className: 'custom-div-icon',
+            html: '<div style="color:#00ff66;font-size:14px;text-shadow:0 0 8px #00ff66;"><i class="fas fa-rocket"></i></div>',
+            iconSize: [14, 14], iconAnchor: [7, 7]
+        });
+
+        // SSBN Bases
+        const bases = [
+            {
+                name: 'Yalong Naval Base (Sanya)',
+                loc: [18.2, 109.5],
+                info: `<b>China — Type 094/094A SSBN Base</b><br>• 6× Jin-class SSBNs homeported<br>• JL-2 range: ~7,400 km | JL-3 range: ~10,000+ km (estimated)<br>• Two new piers added 2022 (satellite imagery)<br>• SSBNs must transit ~160 km shallow water to reach deep patrol areas<br>• <span style="color:#ff4444">Primary Chinese sea-based nuclear deterrent</span>`
+            },
+            {
+                name: 'Naval Submarine Base Bangor',
+                loc: [47.7, -122.7],
+                info: `<b>United States — Ohio-class SSBN Base</b><br>• Submarine Group 9: 8× Ohio-class SSBNs<br>• Patrols: 70-90 days, dual crew (Blue/Gold)<br>• 4-5 boats deployed simultaneously in Pacific<br>• Trident II D5 range: ~12,000 km<br>• <span style="color:#00ccff">No confirmed foreign tracking in decades</span>`
+            },
+            {
+                name: 'Viliuchinsk (Rybachiy)',
+                loc: [52.9, 158.5],
+                info: `<b>Russia — Borey-class SSBN Base</b><br>• Pacific Fleet SSBN division<br>• 5-6× Borey/Borey-A SSBNs<br>• Principal patrol area: Sea of Okhotsk (bastion)<br>• 1 SSBN on patrol at any time (60-90 days)<br>• Bulava SLBM range: ~8,000-9,300 km`
+            },
+            {
+                name: 'Île Longue (Brest)',
+                loc: [48.3, -4.5],
+                info: `<b>France — Le Triomphant-class SSBN Base</b><br>• 4× SSBNs based in Atlantic<br>• <b>No SSBN patrols in Pacific</b><br>• Resident conventional forces in New Caledonia & French Polynesia<br>• M51 SLBM range: ~8,000-10,000 km`
+            },
+            {
+                name: 'HMNB Clyde (Faslane)',
+                loc: [56.0, -4.8],
+                info: `<b>United Kingdom — Vanguard-class SSBN Base</b><br>• 4× Vanguard SSBNs based in Scotland<br>• Patrols Atlantic<br>• <b>No Pacific SSBN patrols currently</b><br>• Future AUKUS integration may alter deployment patterns<br>• Trident II range: ~12,000 km`
+            }
+        ];
+        bases.forEach(b => {
+            L.marker(b.loc, {icon: ssbnBaseIcon}).bindPopup(b.info, {maxWidth: 350}).bindTooltip(b.name, {direction: 'top', offset: [0, -10]}).addTo(map);
+        });
+
+        // Patrol Areas
+        L.circle([15, 115], {
+            radius: 600000, color: '#ff8800', fillColor: '#ff8800', fillOpacity: 0.12, weight: 2
+        }).bindPopup(`<b>South China Sea — Chinese SSBN Bastion</b><br>Primary patrol area for Type 094/094A SSBNs.<br>Depths sufficient for concealment; contested by China.<br>JL-3 can reach US mainland from here.<br>Heavily defended by surface fleet, maritime militia, and air cover.<br>Exit to Pacific requires transit through Bashi/Luzon Strait.`, {maxWidth: 350}).addTo(map);
+
+        L.circle([50, 150], {
+            radius: 400000, color: '#ff8800', fillColor: '#ff8800', fillOpacity: 0.12, weight: 2
+        }).bindPopup(`<b>Sea of Okhotsk — Russian SSBN Bastion</b><br>Protected patrol area for Pacific Fleet Borey-class SSBNs.<br>Surrounded by Russian territory; A2/AD envelope.<br>Shortest SLBM range to continental US.<br>Defended by attack subs, surface combatants, and aviation.`, {maxWidth: 350}).addTo(map);
+
+        L.circle([30, -165], {
+            radius: 2500000, color: '#ff8800', fillColor: '#ff8800', fillOpacity: 0.06, weight: 1.5, dashArray: '5, 10'
+        }).bindPopup(`<b>Estimated US Pacific Patrol Area</b><br>Broad operating area for Bangor-based Ohio-class SSBNs.<br>Covers approaches to Russia, China, and DPRK.<br>Exact locations classified; this represents general envelope.<br>Trident II D5 can strike any target in Asia/Europe from here.`, {maxWidth: 350}).addTo(map);
+
+        // Chokepoints
+        const chokepoints = [
+            { name: 'Bashi Channel', loc: [21.5, 121.5], info: `<b>Bashi Channel (Luzon Strait)</b><br>Primary exit for Chinese SSBNs from South China Sea to Philippine Sea.<br>~200 km wide between Taiwan and Philippines.<br>Monitored by US/Japanese SOSUS arrays and ASW assets.<br>Widely assessed in PLA-adjacent commentary as essential for SSBN Pacific access.` },
+            { name: 'Miyako Strait', loc: [24.5, 125.5], info: `<b>Miyako Strait</b><br>Exit from East China Sea to western Pacific.<br>Heavily monitored by JMSDF and US forces.<br>Alternative route for Chinese submarines if Bashi is contested.` },
+            { name: 'Luzon Strait (North)', loc: [20.5, 122.0], info: `<b>Luzon Strait (Northern Channel)</b><br>Between Taiwan and Luzon.<br>Part of the first island chain barrier.<br>Critical for any Chinese SSBN breakout into deep Pacific.<br>The July 2026 SLBM (per Taiwanese government reporting) overflew northern Luzon after launch from the South China Sea.` },
+            { name: 'Surigao Strait', loc: [10.3, 125.4], info: `<b>Surigao Strait</b><br>Between Mindanao and Leyte, Philippines.<br>Secondary maritime corridor for naval transit between Pacific and Sulu/Celebes Seas.` },
+            { name: 'San Bernardino Strait', loc: [12.6, 124.3], info: `<b>San Bernardino Strait</b><br>Between Samar and Luzon.<br>Used by US carrier strike groups transiting between Pacific and South China Sea.` },
+            { name: 'Vitiaz Strait', loc: [-5.5, 148.0], info: `<b>Vitiaz Strait (PNG)</b><br>Between New Britain and mainland PNG.<br>Strategic corridor for transit between Solomon Sea and Bismarck Sea.<br>Relevant to Australian and Chinese naval movements.` },
+            { name: 'Torres Strait', loc: [-10.5, 142.0], info: `<b>Torres Strait</b><br>Between Australia and PNG.<br>Controlled by Australia; critical for northern approaches.` },
+            { name: 'Osumi Strait', loc: [31.0, 130.5], info: `<b>Osumi Strait</b><br>Between Kyushu and Tanegashima, Japan.<br>Key route for Russian and Chinese vessels entering East China Sea from Pacific.` },
+            { name: 'Tsugaru Strait', loc: [41.3, 140.5], info: `<b>Tsugaru Strait</b><br>Between Honshu and Hokkaido, Japan.<br>Monitored corridor for Russian Pacific Fleet access to Pacific.` }
+        ];
+        chokepoints.forEach(cp => {
+            L.marker(cp.loc, {icon: chokepointIcon}).bindPopup(cp.info, {maxWidth: 350}).bindTooltip(cp.name, {direction: 'top', offset: [0, -8]}).addTo(map);
+        });
+
+        // Transit lines
+        L.polyline([[18.2, 109.5], [15, 112], [18, 118], [21.5, 121.5], [22, 130], [25, 140], [28, 150]],
+            {color: '#00ccff', weight: 2, opacity: 0.6, dashArray: '8, 8'}
+        ).bindPopup(`<b>Estimated Chinese SSBN Transit Route</b><br>Yalong Base → South China Sea → Bashi Channel → Philippine Sea → Open Pacific.<br>Currently constrained by first island chain ASW networks.<br>Future Type 096 may operate further east.`, {maxWidth: 300}).addTo(map);
+
+        L.polyline([[52.9, 158.5], [51, 156], [50, 152], [50, 150]],
+            {color: '#00ccff', weight: 2, opacity: 0.6, dashArray: '8, 8'}
+        ).bindPopup(`<b>Russian SSBN Patrol Transit</b><br>Viliuchinsk → Sea of Okhotsk bastion.<br>Russian SSBNs do not need to exit bastion to strike US targets.`, {maxWidth: 300}).addTo(map);
+
+        L.polyline([[47.7, -122.7], [45, -130], [40, -140], [35, -150], [30, -165]],
+            {color: '#00ccff', weight: 2, opacity: 0.6, dashArray: '8, 8'}
+        ).bindPopup(`<b>Estimated US SSBN Transit Route</b><br>Bangor → open Pacific patrol areas.<br>Exact routes classified; this represents general directionality.`, {maxWidth: 300}).addTo(map);
+
+        // Islands
+        const islands = [
+            { name: 'Guam', loc: [13.4, 144.8], info: `<b>Guam — US Territory</b><br>Andersen Air Force Base & Naval Base Guam.<br>Key forward node for US SSBN support, bomber rotations, and missile defense.<br>Within range of Chinese JL-2/JL-3 missiles.<br><span style="color:#ff4444">Targetable infrastructure.</span>` },
+            { name: 'Palau', loc: [7.5, 134.6], info: `<b>Palau — Compact of Free Association</b><br>Explicit US nuclear security guarantee.<br>Forward radar and surveillance facilities.<br>Strategic position for monitoring western Pacific approaches.` },
+            { name: 'Marshall Islands', loc: [7.1, 171.2], info: `<b>Marshall Islands — Compact of Free Association</b><br>Explicit US nuclear security guarantee.<br>Kwajalein Atoll: Reagan Ballistic Missile Defense Test Site.<br><span style="color:#ff00ff">Nuclear legacy:</span> Bikini and Enewetak test sites (67 US tests, 1946-1958).<br>Runit Dome leaking nuclear waste.` },
+            { name: 'FSM', loc: [6.9, 158.2], info: `<b>Federated States of Micronesia — Compact of Free Association</b><br>Explicit US nuclear security guarantee.<br>Strategic forward position for US Pacific operations.<br>The July 2026 Chinese SLBM overflew FSM's EEZ (regional reporting).` },
+            { name: 'Fiji', loc: [-17.7, 178.1], info: `<b>Fiji</b><br>Central Pacific location on SLOCs Australia-US.<br>6 July 2026: Ocean of Peace Alliance (Veitacini Treaty) — mutual defence with Australia, <b>conventional only</b>. Fiji became Australia's fourth full ally after the US, NZ, and PNG.<br>7 July 2026: Vuvale Union — economic partnership with Australia (separate instrument).<br><span style="color:#ff4444">No nuclear umbrella.</span><br>High vulnerability to clientification via debt/aid competition.` },
+            { name: 'Solomon Islands', loc: [-9.6, 160.0], info: `<b>Solomon Islands</b><br>2022 security pact with China (no explicit nuclear guarantee).<br>Chinese "protection" is implicit, not treaty-based.<br>Potential logistics/support for PLAN operations.<br><span style="color:#ff4444">High vulnerability to abandonment in crisis.</span>` },
+            { name: 'Kiribati', loc: [1.35, 173.0], info: `<b>Kiribati (Tarawa)</b><br>Chinese-aligned (2019 diplomatic switch).<br>Signals intelligence facilities suspected.<br>Kiritimati (Christmas Island): former UK/US nuclear test site.<br>No explicit nuclear guarantee from China.<br>July 2026 Chinese SLBM overflew Kiribati's EEZ and landed near the Kiribati/Tuvalu EEZ boundary (regional reporting).<br>Vulnerable to great-power competition.` },
+            { name: 'PNG', loc: [-6.3, 143.9], info: `<b>Papua New Guinea</b><br>Australian security guarantee (Pukpuk mutual defence treaty) + deep Chinese economic penetration.<br>Split alignment.<br>Strategic location for submarine transit (Vitiaz Strait, Torres Strait).<br><span style="color:#ff4444">Very high vulnerability.</span>` },
+            { name: 'Samoa', loc: [-13.8, -172.1], info: `<b>Samoa</b><br>No security guarantees; neutrality declarations.<br><span style="color:#ff4444">Extreme vulnerability</span> — no protection, no deterrence, no optionality.<br>Dependent on regional stability for economic survival.` },
+            { name: 'Tonga', loc: [-21.2, -175.2], info: `<b>Tonga</b><br>No security guarantees; neutrality declarations.<br>Extreme vulnerability.<br>2022 Hunga Tonga eruption demonstrated HADR dependency on great powers.` },
+            { name: 'Vanuatu', loc: [-15.4, 166.9], info: `<b>Vanuatu</b><br>No security guarantees; neutrality declarations.<br>Extreme vulnerability.<br>Strategic location between Solomon Islands and New Caledonia.` },
+            { name: 'New Caledonia', loc: [-20.9, 165.3], info: `<b>New Caledonia — French Territory</b><br>1,650 French military personnel.<br>Listening station (SIGINT).<br>No SSBN basing, but resident conventional naval capability.<br>Strategic minerals (nickel) vital to French/EU economies.` },
+            { name: 'French Polynesia', loc: [-17.7, -149.4], info: `<b>French Polynesia — French Territory</b><br>1,180 French military personnel.<br><span style="color:#ff00ff">Nuclear legacy:</span> Moruroa and Fangataufa test sites (193 French tests combined, 1966-1996).<br>No SSBN patrols, but strategic depth for French Pacific presence.` },
+            { name: 'New Zealand', loc: [-40.9, 174.9], info: `<b>New Zealand</b><br>ANZUS member (US obligations suspended 1986).<br>Anti-nuclear policy — no nuclear weapons, no nuclear-powered vessels.<br>No nuclear umbrella; relies on conventional deterrence and geography.<br>High vulnerability to nuclear inadvertence.` },
+            { name: 'Australia', loc: [-25.3, 133.8], info: `<b>Australia</b><br>US extended deterrence via ANZUS (conditional).<br>Future AUKUS nuclear-powered submarine host (late 2030s+).<br>No indigenous nuclear weapons.<br>Mutual defence allies: US, NZ, PNG (Pukpuk), Fiji (Ocean of Peace Alliance, July 2026).` },
+            { name: 'Northern Mariana Islands', loc: [15.2, 145.7], info: `<b>Northern Mariana Islands — US Territory</b><br>Tinian and Saipan: bomber rotation sites, training areas.<br>Strategic forward position for US Indo-Pacific operations.` }
+        ];
+        islands.forEach(island => {
+            L.marker(island.loc, {icon: islandIcon}).bindPopup(island.info, {maxWidth: 350}).bindTooltip(island.name, {direction: 'top', offset: [0, -6]}).addTo(map);
+        });
+
+        // Nuclear sites
+        const nuclearSites = [
+            { name: 'Bikini Atoll', loc: [11.6, 165.4], info: `<b>Bikini Atoll — US Nuclear Tests</b><br>23 tests (1946-1958).<br>Castle Bravo (1954): 15 Mt — largest US test.<br>Permanent displacement of Bikinians.<br>Still uninhabitable.` },
+            { name: 'Enewetak Atoll', loc: [11.5, 162.3], info: `<b>Enewetak Atoll — US Nuclear Tests</b><br>43 tests (1948-1958).<br>Runit Dome: concrete cap over nuclear waste, now leaking.<br>Marshall Islanders relocated and exposed.` },
+            { name: 'Moruroa Atoll', loc: [-21.8, -138.9], info: `<b>Moruroa Atoll — French Nuclear Tests</b><br>Primary site of France's 193 Pacific tests (1966-1996), shared with Fangataufa; most conducted at Moruroa.<br>Atoll structurally damaged by underground tests.<br>Foundation of Tahitian independence and Pacific anti-nuclear movement.` },
+            { name: 'Fangataufa Atoll', loc: [-22.2, -138.8], info: `<b>Fangataufa Atoll — French Nuclear Tests</b><br>Secondary site of the French test program (part of the 193-test total with Moruroa).<br>Underground tests caused structural instability.` },
+            { name: 'Kiritimati (Christmas Island)', loc: [1.9, -157.4], info: `<b>Kiritimati — UK/US Nuclear Tests</b><br>Operation Dominic (1962): 24 US tests.<br>Operation Grapple (1957-1958): UK tests.<br>Kiribati territory; personnel exposed to fallout.` },
+            { name: 'Johnston Atoll', loc: [16.7, -169.5], info: `<b>Johnston Atoll — US Nuclear Tests</b><br>12 tests (1962).<br>Former US military base; chemical weapons disposal site.` }
+        ];
+        nuclearSites.forEach(site => {
+            L.marker(site.loc, {icon: nuclearIcon}).bindPopup(site.info, {maxWidth: 350}).bindTooltip(site.name, {direction: 'top', offset: [0, -8]}).addTo(map);
+        });
+
+        // July 2026 test
+        L.marker([-6, 174], {icon: testIcon})
+         .bindPopup(`<b>6 July 2026 — Chinese SLBM Test</b><br>China's first SLBM launch into international open-ocean waters (CSIS). Prior open-ocean SLBM test (1988) stayed near Chinese waters.<br>Launch platform not identified by the PLAN; assessed by analysts as a Type 094-series SSBN (unconfirmed).<br>Missile type not disclosed; analysts split between JL-2 and JL-3.<br>Launched from the South China Sea per Taiwanese government reporting; NOTAM analysis also indicated a possible Bohai/Yellow Sea option.<br>Training dummy warhead landed in a pre-designated area; overflew EEZs of FSM, Nauru, Kiribati, and Tuvalu.<br>Landed inside the South Pacific Nuclear Free Zone (Treaty of Rarotonga).<br>Coincided with the start of the Sino-Russian Joint Sea-2026 exercise (no confirmed Russian role in the test) and came hours after the Australia-Fiji Ocean of Peace Alliance signing.<br><span style="color:#00ff66">Signaled maturation of China's sea-based deterrent.</span>`, {maxWidth: 350})
+         .bindTooltip('July 2026 Chinese SLBM Test Impact Area (OSINT Estimate)', {direction: 'top'})
+         .addTo(map);
+
+        L.circle([-6, 174], {
+            radius: 500000, color: '#00ff66', fillColor: '#00ff66', fillOpacity: 0.1, weight: 1.5, dashArray: '5, 5'
+        }).bindPopup(`<b>Approximate Chinese SLBM Test Impact Zone</b><br>6 July 2026. Exact coordinates not disclosed by the PLA.<br>Position estimated from NOTAM trajectory analysis (~174°E, 6°S) and Taiwanese government reporting (between Nauru and Tonga, near the Kiribati/Tuvalu EEZ boundary).`, {maxWidth: 300}).addTo(map);
+
+        // Transparent Ocean
+        L.circle([20, 135], {
+            radius: 2500000, color: '#ff00ff', fillColor: '#ff00ff', fillOpacity: 0.04, weight: 1, dashArray: '3, 7'
+        }).bindPopup(`<b>China "Transparent Ocean" Surveillance Network</b><br>Multi-layered ASW architecture (seabed to space):<br>• Ocean Star Cluster (satellites)<br>• Smart buoys & unmanned surface vessels<br>• Underwater gliders & AUVs<br>• Seabed sonar arrays (e.g., Zhairuoshan observatory)<br>• Deep Blue Brain command fusion network<br>Aims to eliminate blind spots for submarine detection in western Pacific.`, {maxWidth: 350}).addTo(map);
+
+        L.control.scale({metric: true, imperial: true, position: 'bottomright'}).addTo(map);
+    </script>
+</body>
+</html>
